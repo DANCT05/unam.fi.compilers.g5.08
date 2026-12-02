@@ -1,6 +1,9 @@
 #include "sdt.h"
 #include "symbol_table.h"
+#include "../Parser/grammar.h"
 #include <set>
+#include <iomanip>
+#include <algorithm>
 #include <vector>
 
 using namespace std;
@@ -97,8 +100,12 @@ bool numericType(const string& type) {
 // Produce un mensaje de error para un nodo que tiene un token valido.
 string semanticError(const ParseTree& tree, const vector<Token>& tokens,
                      int nodeIndex, const string& detail) {
-    return "Error semantico en linea "
+    return "Semantic error at line "
          + to_string(getLine(tree, tokens, nodeIndex)) + ": " + detail;
+}
+
+static void logSemantic(const SymbolTable& table, const string& message) {
+    if (table.trace) table.trace->push_back(message);
 }
 
 // Declaracion anticipada: estas funciones se llaman mutuamente.
@@ -129,27 +136,31 @@ string inferArithmeticTail(SymbolTable& table, const ParseTree& tree,
         if (error != "") {
             return "";
         }
+        string op = getLexeme(tree, tokens, getChild(tree, nodeIndex, 0));
         // Si interviene una funcion, el resultado queda sin tipo conocido.
         if (baseType == "unknown" || rightType == "unknown") {
+            logSemantic(table, "[EXPRESSION] " + baseType + " " + op + " " + rightType + " -> unknown (deferred)");
             return inferArithmeticTail(
                 table, tree, tokens, getChild(tree, nodeIndex, 2),
                 "unknown", error);
         }
 
         if (!numericType(baseType) || !numericType(rightType)) {
+            logSemantic(table, "[EXPRESSION] " + baseType + " " + op + " " + rightType + " -> ERROR");
             error = semanticError(tree, tokens, getChild(tree, nodeIndex, 0),
-                                  "operador aritmetico requiere tipos numericos ("
-                                  + baseType + " y " + rightType + ")");
+                                  "arithmetic operator requires numeric types ("
+                                  + baseType + " and " + rightType + ")");
             return "";
         }
         string combined = "int";
         if (baseType == "float" || rightType == "float") {
             combined = "float";
         }
+        logSemantic(table, "[EXPRESSION] " + baseType + " " + op + " " + rightType + " -> " + combined);
         return inferArithmeticTail(
             table, tree, tokens, getChild(tree, nodeIndex, 2), combined, error);
     }
-    error = "Error semantico: continuacion aritmetica desconocida";
+    error = "Semantic error: unknown arithmetic continuation";
     return "";
 }
 
@@ -161,7 +172,7 @@ string inferExpressionType(SymbolTable& table, const ParseTree& tree,
         return "";
     }
     if (nodeIndex < 0 || nodeIndex >= (int)tree.nodes.size()) {
-        error = "Error semantico: nodo de expresion invalido";
+        error = "Semantic error: invalid expression node";
         return "";
     }
 
@@ -171,22 +182,24 @@ string inferExpressionType(SymbolTable& table, const ParseTree& tree,
     // Tipos inferidos directamente del lexer.
     if (symbol == "TOKEN_CONSTANT") {
         string value = getLexeme(tree, tokens, nodeIndex);
-        if (value.find_first_of(".eE") != string::npos) {
-            return "float";
-        }
-        return "int";
+        string type = value.find_first_of(".eE") != string::npos ? "float" : "int";
+        logSemantic(table, "[LITERAL] " + value + " -> " + type);
+        return type;
     }
     if (symbol == "TOKEN_LITERAL") {
+        logSemantic(table, "[LITERAL] " + getLexeme(tree, tokens, nodeIndex) + " -> string");
         return "string";
     }
     if (symbol == "TOKEN_IDENTIFIER") {
         string name = getLexeme(tree, tokens, nodeIndex);
         auto found = table.symbols.find(name);
         if (found == table.symbols.end()) {
+            logSemantic(table, "[LOOKUP] " + name + " -> ERROR (not declared)");
             error = semanticError(tree, tokens, nodeIndex,
-                                  "variable '" + name + "' no declarada");
+                                  "variable '" + name + "' is not declared");
             return "";
         }
+        logSemantic(table, "[LOOKUP] " + name + " -> " + found->second.type);
         return found->second.type;
     }
 
@@ -209,7 +222,7 @@ string inferExpressionType(SymbolTable& table, const ParseTree& tree,
             table, tree, tokens, getChild(tree, nodeIndex, 1), error);
         if (error == "" && valueType != "unknown" && !numericType(valueType)) {
             error = semanticError(tree, tokens, getChild(tree, nodeIndex, 0),
-                                  "operador unario requiere un tipo numerico");
+                                  "unary operator requires a numeric type");
             return "";
         }
         return valueType;
@@ -238,6 +251,7 @@ string inferExpressionType(SymbolTable& table, const ParseTree& tree,
         int suffix = getChild(tree, nodeIndex, 1);
         if (getRule(tree, suffix) == 38) {
             // No validamos existencia, argumentos ni retorno de funciones.
+            logSemantic(table, "[CALL] " + getLexeme(tree, tokens, getChild(tree, nodeIndex, 0)) + " -> unknown (deferred to CodeGen)");
             return "unknown";
         }
         return inferExpressionType(
@@ -248,16 +262,17 @@ string inferExpressionType(SymbolTable& table, const ParseTree& tree,
     if (rule == 41) {
         int suffix = getChild(tree, nodeIndex, 1);
         if (getRule(tree, suffix) == 43) {
-            error = "Error semantico: asignaciones encadenadas no soportadas";
+            error = "Semantic error: chained assignments are not supported";
             return "";
         }
         if (getRule(tree, suffix) != 44) {
-            error = "Error semantico: asignacion inesperada";
+            error = "Semantic error: unexpected assignment";
             return "";
         }
         int callSuffix = getChild(tree, suffix, 0);
         if (getRule(tree, callSuffix) == 38) {
             // El tipo del resultado de la llamada no se comprueba.
+            logSemantic(table, "[CALL] " + getLexeme(tree, tokens, getChild(tree, nodeIndex, 0)) + " -> unknown (deferred to CodeGen)");
             return inferArithmeticTail(
                 table, tree, tokens, getChild(tree, suffix, 1),
                 "unknown", error);
@@ -282,8 +297,8 @@ string inferExpressionType(SymbolTable& table, const ParseTree& tree,
             table, tree, tokens, getChild(tree, nodeIndex, 1), base, error);
     }
 
-    error = "Error semantico: expresion no soportada (regla "
-          + to_string(rule) + ", nodo " + symbol + ")";
+    error = "Semantic error: unsupported expression (rule "
+          + to_string(rule) + ", node " + displayGrammarSymbol(symbol) + ")";
     return "";
 }
 
@@ -292,11 +307,13 @@ bool validateInitialization(SymbolTable& table, const ParseTree& tree,
                             const vector<Token>& tokens, int identifierNode,
                             int initNode, const string& declaredType,
                             string& error) {
+    const string name = getLexeme(tree, tokens, identifierNode);
     if (isEmpty(tree, initNode)) {
+        logSemantic(table, "[INITIALIZATION] " + name + " -> no initializer");
         return true; // Por ejemplo, int x;
     }
     if (getRule(tree, initNode) != 5) {
-        error = "Error semantico: inicializacion inesperada";
+        error = "Semantic error: unexpected initialization";
         return false;
     }
     int assignmentNode = getChild(tree, initNode, 1);
@@ -305,12 +322,14 @@ bool validateInitialization(SymbolTable& table, const ParseTree& tree,
     if (error != "") {
         return false;
     }
-    if (!compatibleTypes(declaredType, valueType)) {
-        string name = getLexeme(tree, tokens, identifierNode);
+    const bool compatible = compatibleTypes(declaredType, valueType);
+    logSemantic(table, "[TYPE CHECK] " + name + ": " + declaredType + " = " + valueType
+                         + (valueType == "unknown" ? " -> DEFERRED" : (compatible ? " -> OK" : " -> ERROR")));
+    if (!compatible) {
         error = semanticError(tree, tokens, identifierNode,
-                              "inicializacion incompatible de '" + name
-                              + "': se esperaba " + declaredType
-                              + ", se obtuvo " + valueType);
+                              "incompatible initialization of '" + name
+                              + "': expected " + declaredType
+                              + ", got " + valueType);
         return false;
     }
     return true;
@@ -322,10 +341,15 @@ struct SDTContext {
     SymbolTable table;
     vector<set<string>> namesByScope;
     vector<SymbolTable> previousTables;
+    SemanticReport* report = nullptr;
+    vector<string> scopePaths;
+    unsigned nextScope = 0;
 };
 
 // Al entrar en un bloque guardamos las variables visibles.
-void enterScope(SDTContext& context) {
+void enterScope(SDTContext& context, const string& label) {
+    context.scopePaths.push_back(context.scopePaths.back() + "::" + label + "#" + to_string(++context.nextScope));
+    logSemantic(context.table, "[SCOPE] Enter " + context.scopePaths.back());
     context.previousTables.push_back(context.table);
     context.namesByScope.push_back(set<string>());
 }
@@ -335,6 +359,8 @@ void leaveScope(SDTContext& context) {
     if (context.previousTables.empty()) {
         return;
     }
+    logSemantic(context.table, "[SCOPE] Exit " + context.scopePaths.back());
+    context.scopePaths.pop_back();
     context.table = context.previousTables.back();
     context.previousTables.pop_back();
     context.namesByScope.pop_back();
@@ -343,19 +369,20 @@ void leaveScope(SDTContext& context) {
 // Registra una variable. Solo rechaza duplicados del mismo ambito.
 bool registerVariable(SDTContext& context, const ParseTree& tree,
                       const vector<Token>& tokens, int identifierNode,
-                      const string& type, string& error) {
+                      const string& type, string& error, const string& kind = "variable") {
     string name = getLexeme(tree, tokens, identifierNode);
     int line = getLine(tree, tokens, identifierNode);
 
     if (context.namesByScope.empty()) {
-        error = "Error semantico: no existe un ambito activo";
+        error = "Semantic error: no active scope";
         return false;
     }
 
     set<string>& currentNames = context.namesByScope.back();
     if (currentNames.find(name) != currentNames.end()) {
+        logSemantic(context.table, "[DECLARATION] " + name + " -> ERROR (duplicate in " + context.scopePaths.back() + ")");
         error = semanticError(tree, tokens, identifierNode,
-                              "variable '" + name + "' declarada previamente");
+                              "variable '" + name + "' is already declared");
         return false;
     }
 
@@ -369,7 +396,7 @@ bool registerVariable(SDTContext& context, const ParseTree& tree,
     if (context.table.symbols.find(name) == context.table.symbols.end()) {
         if (!declareSymbol(context.table, symbol)) {
             error = semanticError(tree, tokens, identifierNode,
-                                  "no se pudo registrar la variable '" + name + "'");
+                                  "could not register variable '" + name + "'");
             return false;
         }
     } else {
@@ -377,6 +404,11 @@ bool registerVariable(SDTContext& context, const ParseTree& tree,
     }
 
     currentNames.insert(name);
+    if (context.report && context.report->showSymbols) {
+        context.report->symbols.push_back({name, type, context.scopePaths.back(), kind, line});
+    }
+    logSemantic(context.table, "[DECLARATION] " + kind + " " + name + " : " + type
+                               + " (line " + to_string(line) + ", " + context.scopePaths.back() + ") -> OK");
     return true;
 }
 
@@ -399,12 +431,12 @@ bool registerVariableList(SDTContext& context, const ParseTree& tree,
         variableNode = getChild(tree, nodeIndex, 1);
         nextNode = getChild(tree, nodeIndex, 2);
     } else {
-        error = "Error semantico: lista de variables inesperada";
+        error = "Semantic error: unexpected variable list";
         return false;
     }
 
     if (getRule(tree, variableNode) != 4) {
-        error = "Error semantico: nodo de variable inesperado";
+        error = "Semantic error: unexpected variable node";
         return false;
     }
 
@@ -434,7 +466,7 @@ bool registerParameters(SDTContext& context, const ParseTree& tree,
         int typeNode = getChild(tree, nodeIndex, 0);
         int identifierNode = getChild(tree, nodeIndex, 1);
         return registerVariable(context, tree, tokens, identifierNode,
-                                getType(tree, tokens, typeNode), error);
+                                getType(tree, tokens, typeNode), error, "parameter");
     }
 
     const ParseNode& node = tree.nodes[nodeIndex];
@@ -458,12 +490,12 @@ bool analyzeBlock(SDTContext& context, const ParseTree& tree,
                   const vector<Token>& tokens, int blockNode,
                   bool newScope, string& error) {
     if (getRule(tree, blockNode) != 68) {
-        error = "Error semantico: se esperaba un bloque";
+        error = "Semantic error: expected a block";
         return false;
     }
 
     if (newScope) {
-        enterScope(context);
+        enterScope(context, "block");
     }
 
     // Bloque -> { ListaSentencias }
@@ -480,8 +512,8 @@ bool analyzeBlock(SDTContext& context, const ParseTree& tree,
 // Solo registra parametros y revisa las declaraciones del cuerpo.
 bool analyzeFunction(SDTContext& context, const ParseTree& tree,
                      const vector<Token>& tokens, int parametersNode,
-                     int blockNode, string& error) {
-    enterScope(context);
+                     int blockNode, string& error, const string& functionName) {
+    enterScope(context, functionName);
     bool result = registerParameters(context, tree, tokens,
                                      parametersNode, error);
     if (result) {
@@ -512,11 +544,12 @@ bool analyzeNode(SDTContext& context, const ParseTree& tree,
             // ContinuacionGlobal -> ( ParametrosOpc ) Bloque
             return analyzeFunction(context, tree, tokens,
                                    getChild(tree, continuationNode, 1),
-                                   getChild(tree, continuationNode, 3), error);
+                                   getChild(tree, continuationNode, 3), error,
+                                   getLexeme(tree, tokens, identifierNode));
         }
 
         if (continuationRule != 95) {
-            error = "Error semantico: declaracion global inesperada";
+            error = "Semantic error: unexpected global declaration";
             return false;
         }
 
@@ -539,14 +572,16 @@ bool analyzeNode(SDTContext& context, const ParseTree& tree,
     if (rule == 93) {
         return analyzeFunction(context, tree, tokens,
                                getChild(tree, nodeIndex, 3),
-                               getChild(tree, nodeIndex, 5), error);
+                               getChild(tree, nodeIndex, 5), error,
+                               getLexeme(tree, tokens, getChild(tree, nodeIndex, 1)));
     }
 
     // DefinicionFuncion, por si se utiliza esta produccion directamente.
     if (rule == 88) {
         return analyzeFunction(context, tree, tokens,
                                getChild(tree, nodeIndex, 3),
-                               getChild(tree, nodeIndex, 5), error);
+                               getChild(tree, nodeIndex, 5), error,
+                               getLexeme(tree, tokens, getChild(tree, nodeIndex, 1)));
     }
 
     // Declaracion -> Tipo ListaVariables ;
@@ -565,7 +600,7 @@ bool analyzeNode(SDTContext& context, const ParseTree& tree,
 
     // SentenciaFor: su declaracion inicial dura hasta terminar el for.
     if (rule == 82) {
-        enterScope(context);
+        enterScope(context, "for");
         const ParseNode& node = tree.nodes[nodeIndex];
         bool result = true;
         for (int i = 0; i < (int)node.children.size(); i++) {
@@ -594,16 +629,52 @@ bool analyzeNode(SDTContext& context, const ParseTree& tree,
 }
 
 bool verifySDT(const ParseTree& tree, const vector<Token>& tokens,
-               string& error) {
+               string& error, SemanticReport* report) {
     error.clear();
+    if (report) { report->symbols.clear(); report->actions.clear(); }
     if (tree.root < 0 || tree.root >= (int)tree.nodes.size()) {
-        error = "Error semantico: arbol sintactico vacio";
+        error = "Semantic error: empty parse tree";
         return false;
     }
 
     SDTContext context;
     initializeSymbolTable(context.table);
+    context.report = report;
+    if (report && report->showTrace) context.table.trace = &report->actions;
+    context.scopePaths.push_back("global");
+    logSemantic(context.table, "[SCOPE] Enter global");
     context.namesByScope.push_back(set<string>()); // Ambito global.
 
-    return analyzeNode(context, tree, tokens, tree.root, error);
+    bool ok = analyzeNode(context, tree, tokens, tree.root, error);
+    logSemantic(context.table, "[SCOPE] Exit global");
+    logSemantic(context.table, ok ? "[SDT] OK" : "[SDT] ERROR: " + error);
+    return ok;
+}
+
+
+void printSemanticSymbols(const SemanticReport& report, ostream& out) {
+    out << "\n========== SYMBOL TABLE ==========\n"
+        << "Declaration history recorded by the SDT\n";
+    size_t nw = 12, tw = 10, sw = 12, kw = 12;
+    for (const auto& s : report.symbols) {
+        nw = max(nw, s.name.size() + 2);
+        tw = max(tw, s.type.size() + 2);
+        sw = max(sw, s.scope.size() + 2);
+        kw = max(kw, s.kind.size() + 2);
+    }
+    auto flags = out.flags();
+    out << left << setw(nw) << "Identifier" << setw(tw) << "Type"
+        << setw(sw) << "Scope" << setw(kw) << "Kind" << "Line\n";
+    out << string(nw + tw + sw + kw + 4, '-') << '\n';
+    for (const auto& s : report.symbols) {
+        out << setw(nw) << s.name << setw(tw) << s.type << setw(sw) << s.scope
+            << setw(kw) << s.kind << s.line << '\n';
+    }
+    out.flags(flags);
+    out << "Total symbols: " << report.symbols.size() << '\n';
+}
+
+void printSemanticTrace(const SemanticReport& report, ostream& out) {
+    out << "\n========== SEMANTIC TRACE (SDT) ==========\n";
+    for (const auto& action : report.actions) out << action << '\n';
 }

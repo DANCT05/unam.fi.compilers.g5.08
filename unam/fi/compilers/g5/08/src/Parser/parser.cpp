@@ -24,18 +24,18 @@ int currentLine(const vector<Token>& tokens, int position) {
 
 bool syntaxError(const vector<Token>& tokens, int position, string& error,
                  const string& expected, const string& context) {
-    error = "Error sintactico en linea " + to_string(currentLine(tokens, position));
-    error += ": se encontro '" + currentLexeme(tokens, position) + "'";
+    error = "Syntax error at line " + to_string(currentLine(tokens, position));
+    error += ": found '" + currentLexeme(tokens, position) + "'";
     error += " (" + currentTerminal(tokens, position) + ")";
-    error += ". Se esperaba: " + expected;
-    if (context != "") error += ". Contexto: " + context;
+    error += ". Expected: " + displayGrammarSymbol(expected);
+    if (context != "") error += ". Context: " + displayGrammarSymbol(context);
     return false;
 }
 
 string productionText(int number, const Production& production) {
-    string result = "[" + to_string(number) + "] " + production.left + " ->";
+    string result = "[" + to_string(number) + "] " + displayGrammarSymbol(production.left) + " ->";
     if (production.right.empty()) return result + " epsilon";
-    for (const string& symbol : production.right) result += " " + symbol;
+    for (const string& symbol : production.right) result += " " + displayGrammarSymbol(symbol);
     return result;
 }
 
@@ -52,7 +52,7 @@ bool analyzeTokens(const vector<Token>& tokens, string& error,
 
     for (const Token& token : tokens) {
         if (token.type == TOKEN_ERROR) {
-            error = "Error lexico en linea " + to_string(token.line);
+            error = "Lexical error at line " + to_string(token.line);
             error += ": '" + token.lexeme + "'";
             return false;
         }
@@ -79,14 +79,14 @@ bool analyzeTokens(const vector<Token>& tokens, string& error,
         if (terminals.count(top) > 0) {
             if (top != terminal) {
                 return syntaxError(tokens, position, error, top,
-                                   "coincidencia de terminales");
+                                   "terminal matching");
             }
 
             if (item.nodeIndex >= 0) {
                 tree.nodes[item.nodeIndex].tokenIndex = position;
             }
             if (trace != nullptr) {
-                *trace << "Consumir " << terminal << " ('"
+                *trace << "Consume " << terminal << " ('"
                        << currentLexeme(tokens, position) << "')\n";
             }
 
@@ -95,7 +95,7 @@ bool analyzeTokens(const vector<Token>& tokens, string& error,
                 if (position < (int)tokens.size() &&
                     position + 1 < (int)tokens.size()) {
                     return syntaxError(tokens, position + 1, error,
-                                       "fin de archivo", "tokens despues de EOF");
+                                       "end of file", "tokens after EOF");
                 }
                 return true;
             }
@@ -106,7 +106,7 @@ bool analyzeTokens(const vector<Token>& tokens, string& error,
 
         if (nonterminals.count(top) == 0) {
             return syntaxError(tokens, position, error,
-                               "simbolo valido de la gramatica", top);
+                               "valid grammar symbol", top);
         }
 
         int ruleNumber = 0;
@@ -118,7 +118,7 @@ bool analyzeTokens(const vector<Token>& tokens, string& error,
                 if (expected != "") expected += ", ";
                 expected += column.first;
             }
-            if (expected == "") expected = "ningun terminal valido";
+            if (expected == "") expected = "no valid terminal";
             return syntaxError(tokens, position, error, expected, top);
         }
 
@@ -153,7 +153,7 @@ bool analyzeTokens(const vector<Token>& tokens, string& error,
         }
     }
 
-    return syntaxError(tokens, position, error, "TOKEN_EOF", "pila vacia");
+    return syntaxError(tokens, position, error, "TOKEN_EOF", "empty stack");
 }
 
 bool parse(const vector<Token>& tokens, string& error,
@@ -174,4 +174,82 @@ bool parse(const vector<Token>& tokens, string& error,
 bool parse(const vector<Token>& tokens, string& error, ostream* trace) {
     ParseTree tree;
     return parse(tokens, error, tree, trace);
+}
+
+
+static void printTreeNode(
+    const ParseTree& tree,
+    const vector<Token>& tokens,
+    int node,
+    const string& prefix,
+    bool isLast,
+    bool isRoot
+) {
+    const ParseNode& n = tree.nodes[node];
+
+    // Imprimir las conexiones del nodo
+    cout << prefix;
+
+    if (!isRoot) {
+        cout << (isLast ? "└── " : "├── ");
+    }
+
+    // Imprimir el simbolo gramatical
+    cout << displayGrammarSymbol(n.symbol);
+
+    // Imprimir el numero de regla
+    if (n.ruleNumber > 0) {
+        cout << " (rule " << n.ruleNumber << ")";
+    }
+
+    // Imprimir el lexema y numero de linea
+    if (n.tokenIndex >= 0 &&
+        n.tokenIndex < (int)tokens.size()) {
+
+        cout << " '" << tokens[n.tokenIndex].lexeme
+             << "' (line "
+             << tokens[n.tokenIndex].line << ")";
+    }
+
+    cout << "\n";
+
+    // Construir el prefijo de los hijos
+    string childPrefix = prefix;
+
+    if (!isRoot) {
+        childPrefix += isLast ? "    " : "│   ";
+    }
+
+    // Recorrer los hijos
+    for (size_t i = 0; i < n.children.size(); i++) {
+
+        bool lastChild = (i == n.children.size() - 1);
+
+        printTreeNode(
+            tree,
+            tokens,
+            n.children[i],
+            childPrefix,
+            lastChild,
+            false
+        );
+    }
+}
+
+void printParseTree(
+    const ParseTree& tree,
+    const vector<Token>& tokens
+) {
+    if (tree.root == -1) {
+        return;
+    }
+
+    printTreeNode(
+        tree,
+        tokens,
+        tree.root,
+        "",
+        true,
+        true
+    );
 }

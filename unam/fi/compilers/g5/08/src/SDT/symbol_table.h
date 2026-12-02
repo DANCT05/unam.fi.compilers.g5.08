@@ -3,6 +3,7 @@
 
 #include <string>
 #include <map>
+#include <vector>
 
 using namespace std;
 
@@ -16,6 +17,7 @@ struct Symbol {
 // Almacena las variables registradas.
 struct SymbolTable {
     map<string, Symbol> symbols;
+    vector<string>* trace = nullptr; // Traza opcional, no es parte del estado de los simbolos.
 };
 
 void initializeSymbolTable(SymbolTable& table);

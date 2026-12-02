@@ -20,6 +20,9 @@ extern set<string> nonterminals;
 extern const string epsilon;
 extern const string initialSymbol;
 
+// English names for display only; grammar symbols remain unchanged.
+string displayGrammarSymbol(const string& symbol);
+
 void loadGrammar();
 int countProductions();
 #endif // LL1_PARSER_GRAMMAR_H

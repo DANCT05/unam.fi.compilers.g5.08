@@ -47,10 +47,10 @@ void createPredictiveTable() {
             }
 
             if (previousRule != 0 && previousRule != ruleNumber) {
-                string message = "Conflicto LL(1) en M[";
-                message = message + production.left + ", " + terminal + "]";
-                message = message + " entre las reglas ";
-                message = message + to_string(previousRule) + " y ";
+                string message = "LL(1) conflict in M[";
+                message = message + displayGrammarSymbol(production.left) + ", " + terminal + "]";
+                message = message + " between rules ";
+                message = message + to_string(previousRule) + " and ";
                 message = message + to_string(ruleNumber);
                 throw runtime_error(message);
             }
@@ -77,7 +77,7 @@ void printParsingTable() {
             string terminal = cell.first;
             int production = cell.second;
 
-            cout << "M[" << nonTerminal
+            cout << "M[" << displayGrammarSymbol(nonTerminal)
                  << ", " << terminal
                  << "] = " << production << "\n";
         }

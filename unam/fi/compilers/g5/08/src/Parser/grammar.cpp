@@ -147,3 +147,56 @@ void loadGrammar() {
         "TOKEN_EOF"
     };
 }
+
+string displayGrammarSymbol(const string& symbol) {
+    static const map<string, string> names = {
+        {"ListaVariables", "VariableList"},
+        {"ListaVariablesPrima", "VariableListPrime"},
+        {"Variable", "Variable"},
+        {"InicializacionOpc", "OptionalInitialization"},
+        {"ListaArgumentos", "ArgumentList"},
+        {"ListaArgumentosPrima", "ArgumentListPrime"},
+        {"ParametrosOpc", "OptionalParameters"},
+        {"ListaParametros", "ParameterList"},
+        {"ListaParametrosPrima", "ParameterListPrime"},
+        {"Parametro", "Parameter"},
+        {"Tipo", "Type"},
+        {"TipoFuncion", "FunctionType"},
+        {"Expresion", "Expression"},
+        {"ExpresionPrima", "ExpressionPrime"},
+        {"Termino", "Term"},
+        {"TerminoPrima", "TermPrime"},
+        {"Unario", "Unary"},
+        {"Primario", "Primary"},
+        {"LlamadaFuncionPrima", "FunctionCallPrime"},
+        {"Declaracion", "Declaration"},
+        {"Asignacion", "Assignment"},
+        {"ContinuarAsignacion", "AssignmentContinuation"},
+        {"ContinuarExpresion", "ExpressionContinuation"},
+        {"InicioSinId", "NonIdentifierStart"},
+        {"Comparacion", "Comparison"},
+        {"ComparacionOpc", "OptionalComparison"},
+        {"OperadorComparacion", "ComparisonOperator"},
+        {"ListaComparaciones", "ComparisonList"},
+        {"ListaComparacionesPrima", "ComparisonListPrime"},
+        {"Conjuncion", "Conjunction"},
+        {"ConjuncionPrima", "ConjunctionPrime"},
+        {"ComparacionLogica", "LogicalComparison"},
+        {"Bloque", "Block"},
+        {"ListaSentencias", "StatementList"},
+        {"Sentencia", "Statement"},
+        {"SentenciaCondicional", "ConditionalStatement"},
+        {"ElseOpcional", "OptionalElse"},
+        {"SentenciaFor", "ForStatement"},
+        {"InicializacionFor", "ForInitialization"},
+        {"ActualizacionFor", "ForUpdate"},
+        {"SentenciaWhile", "WhileStatement"},
+        {"DefinicionFuncion", "FunctionDefinition"},
+        {"SentenciaRetorno", "ReturnStatement"},
+        {"Programa", "Program"},
+        {"ElementoGlobal", "GlobalElement"},
+        {"ContinuacionGlobal", "GlobalContinuation"},
+    };
+    auto it = names.find(symbol);
+    return it != names.end() ? it->second : symbol;
+}

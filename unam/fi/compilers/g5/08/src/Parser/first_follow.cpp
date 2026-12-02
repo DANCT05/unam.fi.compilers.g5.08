@@ -24,7 +24,7 @@ set<string> firstOfSequence(const vector<string>& symbols) {
 
         // Los simbolos de la derecha deben existir en la gramatica.
         if (nonterminals.count(symbol) == 0) {
-            throw runtime_error("Simbolo desconocido: " + symbol);
+            throw runtime_error("Unknown symbol: " + displayGrammarSymbol(symbol));
         }
 
         // Copiar FIRST(symbol), pero sin epsilon.
@@ -170,10 +170,10 @@ void printFirst(const map<string, set<string>>& first) {
 
     for (const auto& entry : first) {
 
-        cout << "FIRST(" << entry.first << ") = { ";
+        cout << "FIRST(" << displayGrammarSymbol(entry.first) << ") = { ";
 
         for (const string& symbol : entry.second) {
-            cout << symbol << " ";
+            cout << displayGrammarSymbol(symbol) << " ";
         }
 
         cout << "}\n";
@@ -186,10 +186,10 @@ void printFollow(const map<string, set<string>>& follow) {
 
     for (const auto& entry : follow) {
 
-        cout << "FOLLOW(" << entry.first << ") = { ";
+        cout << "FOLLOW(" << displayGrammarSymbol(entry.first) << ") = { ";
 
         for (const string& symbol : entry.second) {
-            cout << symbol << " ";
+            cout << displayGrammarSymbol(symbol) << " ";
         }
 
         cout << "}\n";

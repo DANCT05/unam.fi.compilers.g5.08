@@ -19,4 +19,9 @@ bool parse(const vector<Token>& tokens, string& error,
 bool analyzeTokens(const vector<Token>& tokens, string& error,
                    ParseTree& tree, ostream* trace = nullptr);
 
+void printParseTree(
+    const ParseTree& tree,
+    const vector<Token>& tokens
+);
+
 #endif // LL1_PARSER_H

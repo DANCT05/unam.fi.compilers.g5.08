@@ -106,7 +106,7 @@ bool printLexicalErrors(const vector<Token>& tokens) {
 
     for (const Token& token : tokens) {
         if (token.type == TOKEN_ERROR) {
-            cout << "Error lexico en linea " << token.line;
+            cout << "Lexical error at line " << token.line;
             cout << ": " << errorToString((TokenError)token.subtype);
             cout << " ('" << token.lexeme << "')" << endl;
 
